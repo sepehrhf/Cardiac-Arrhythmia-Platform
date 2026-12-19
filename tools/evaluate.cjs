@@ -1,0 +1,10 @@
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const E=require('../assets/engine.js');
+function read(f){const [h,...r]=E.parseCSV(fs.readFileSync(f,'utf8'));return r.map(a=>Object.fromEntries(h.map((k,i)=>[k,a[i]])));}
+const raw=read(process.argv[2]), exported=read(process.argv[3]), byId=new Map(raw.map(r=>[r.patient_id,r]));
+assert.equal(byId.size,raw.length);assert.equal(new Set(exported.map(r=>r.patient_id)).size,exported.length);assert.equal(raw.length,exported.length);
+let match=0,testMatch=0,train=0,test=0,trainCorrect=0;let maxConfidenceError=0;const matrix=[[0,0],[0,0]],scores=[];
+for(const r of exported){const x=byId.get(r.patient_id);assert(x);assert.equal(x.arrhythmia,r.arrhythmia);assert(['0','1'].includes(x.arrhythmia));const y=Number(x.arrhythmia),pred=E.predict(x),ref=Number(r['$C-arrhythmia']);assert([0,1].includes(ref));const conf=Number(r['$CC-arrhythmia']);assert(Number.isFinite(conf)&&conf>=0&&conf<=1);const same=pred.score===ref;match+=same;maxConfidenceError=Math.max(maxConfidenceError,Math.abs(pred.confidence-conf));if(r.Partition==='1_Training'){train++;trainCorrect+=pred.score===y;}else{assert.equal(r.Partition,'2_Testing');test++;testMatch+=same;matrix[y][pred.score]++;scores.push([pred.distribution['1'],y]);}}
+const [[tn,fp],[fn,tp]]=matrix;const fprCounts=[0],tprCounts=[0];let a=0,b=0,auc=0;scores.sort((a,b)=>b[0]-a[0]);for(let i=0;i<scores.length;){let j=i;while(j<scores.length&&scores[j][0]===scores[i][0]){if(scores[j][1])b++;else a++;j++;}auc+=(a-fprCounts.at(-1))*(b+tprCounts.at(-1))/2/((tn+fp)*(tp+fn));fprCounts.push(a);tprCounts.push(b);i=j;}
+const result={source:'Local evaluation of supplied arrhythmia.csv and predictions.csv partition labels using supplied PMML',independently_recomputed:true,train,test,accuracy:(tn+tp)/test,precision:tp/(tp+fp),recall:tp/(tp+fn),specificity:tn/(tn+fp),f1:2*tp/(2*tp+fp+fn),auc,matrix,fprCounts,tprCounts,trainAccuracy:trainCorrect/train,verification:{rows:raw.length,matchedLabels:match,testMatchedLabels:testMatch,maxConfidenceError}};
+console.log(JSON.stringify(result,null,2));

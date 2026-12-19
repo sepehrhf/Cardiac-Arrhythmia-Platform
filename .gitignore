@@ -1,0 +1,5 @@
+arrhythmia.csv
+predictions.csv
+*.xlsx
+*.str
+*.gen
